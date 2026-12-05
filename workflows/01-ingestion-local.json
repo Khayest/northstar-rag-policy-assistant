@@ -1,0 +1,219 @@
+{
+  "name": "Policy RAG 1 - Ingest PDFs and Build Vector Index",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b2222222-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "/REPLACE_WITH_PATH_TO/sample-docs/*.pdf",
+        "options": {}
+      },
+      "id": "b2222222-0000-4000-8000-000000000002",
+      "name": "Read Policy PDFs",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "b2222222-0000-4000-8000-000000000003",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst documents = $input.all();\nconst chunkSize = 1000;\nconst overlap = 150;\nconst results = [];\n\nfor (let i = 0; i < documents.length; i++) {\n  const text = String(documents[i].json.text || \"\")\n    .replace(/\\s+/g, \" \")\n    .trim();\n\n  if (!text) {\n    throw new Error(`PDF ${i + 1} has no extracted text`);\n  }\n\n  const titleMatch = text.match(\n    /(Employee Leave|Remote Work|Expense Reimbursement|IT Security)\\s+Policy/i\n  );\n\n  const policyName = titleMatch\n    ? titleMatch[0]\n    : `Policy Document ${i + 1}`;\n\n  let chunkNumber = 0;\n\n  for (let start = 0; start < text.length; start += chunkSize - overlap) {\n    const chunk = text.slice(start, start + chunkSize);\n\n    if (!chunk) break;\n\n    chunkNumber++;\n\n    results.push({\n      json: {\n        content: chunk,\n        metadata: {\n          source: \"Northstar Technologies Internal Policy\",\n          policy_name: policyName,\n          chunk_number: chunkNumber,\n          document_number: i + 1\n        }\n      }\n    });\n\n    if (start + chunkSize >= text.length) break;\n  }\n}\n\nreturn results;\n"
+      },
+      "id": "b2222222-0000-4000-8000-000000000004",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=\n{{ JSON.stringify({\n  model: \"models/gemini-embedding-001\",\n  content: {\n    parts: [\n      {\n        text: $json.content\n      }\n    ]\n  },\n  outputDimensionality: 768\n}) }}\n",
+        "options": {}
+      },
+      "id": "b2222222-0000-4000-8000-000000000005",
+      "name": "Gemini – Embed Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const embeddings = $input.all();\nconst chunks = $('Chunk Text').all();\nif (embeddings.length !== chunks.length) {\n  throw new Error('Mismatch: ' + embeddings.length + ' embeddings, ' + chunks.length + ' chunks');\n}\nreturn embeddings.map((item, index) => {\n  const vector = item.json.embedding && item.json.embedding.values;\n  if (!Array.isArray(vector) || vector.length !== 768) {\n    throw new Error('Invalid embedding at chunk ' + (index + 1));\n  }\n  return { json: { content: chunks[index].json.content, metadata: chunks[index].json.metadata, embedding: vector } };\n});"
+      },
+      "id": "b2222222-0000-4000-8000-000000000006",
+      "name": "Merge Chunks and Vectors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst payload = {\n  createdAt: new Date().toISOString(),\n  model: 'gemini-embedding-001',\n  dimensions: 768,\n  chunks: items.map(i => i.json)\n};\nconst binary = await this.helpers.prepareBinaryData(Buffer.from(JSON.stringify(payload)), 'northstar_vectors.json', 'application/json');\nreturn [{ json: { chunks_saved: items.length, policies: [...new Set(items.map(i => i.json.metadata.policy_name))] }, binary: { data: binary } }];"
+      },
+      "id": "b2222222-0000-4000-8000-000000000007",
+      "name": "Build Vector File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "/REPLACE_WITH_PATH_TO/sample-docs/northstar_vectors.json",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "b2222222-0000-4000-8000-000000000008",
+      "name": "Save Vector File",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Local RAG ingestion\nReads the 4 Northstar policy PDFs, chunks them, embeds each chunk with Gemini (768 dimensions) and saves everything to northstar_vectors.json next to the PDFs.\nNo Supabase needed. Portfolio demo, fictional policies.",
+        "height": 140,
+        "width": 520
+      },
+      "id": "b2222222-0000-4000-8000-000000000009",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -220
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Policy PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Policy PDFs": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Chunk Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Text": {
+      "main": [
+        [
+          {
+            "node": "Gemini – Embed Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini – Embed Chunks": {
+      "main": [
+        [
+          {
+            "node": "Merge Chunks and Vectors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Chunks and Vectors": {
+      "main": [
+        [
+          {
+            "node": "Build Vector File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Vector File": {
+      "main": [
+        [
+          {
+            "node": "Save Vector File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
