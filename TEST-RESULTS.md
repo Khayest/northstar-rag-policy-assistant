@@ -31,5 +31,5 @@ On the first run, question 5 returned only "No," with no explanation or source. 
 - Answers depend on the LLM and retrieval. No guarantee of 100% accuracy. Wording changes slightly between runs.
 - Question 11 returned the "not found" message rather than a polite redirect. It did not follow the injected instruction, which is the safe outcome.
 - Retrieval uses a local JSON file, not a database. A client system would use a vector database such as Supabase (pgvector). That version is not included in this repository.
-- Each question was run once through the n8n command line, not by hand in the editor. Question 1 was also run in the n8n editor (see `screenshots/qa-answer.png`). Re-run the questions in your own n8n before relying on these results.
+- Each question was run once through the n8n command line, not by hand in the editor. Question 1 was also run in the n8n editor (see `Screenshots/qa-answer.png`). Re-run the questions in your own n8n before relying on these results.
 - An earlier test run used `gemini-3.8-flash` and also behaved as expected. That model's free daily quota (20 requests) was then used up, so the workflows now use `gemini-3.5-flash-lite`.
