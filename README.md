@@ -41,9 +41,9 @@ The 4 sample PDFs produce 12 chunks (3 per policy).
 
 ## Screenshots
 
-![Ingestion workflow](screenshots/ingestion-workflow.png)
-![Question answering workflow](screenshots/qa-workflow.png)
-![Answer with sources](screenshots/qa-answer.png)
+![Ingestion workflow](Screenshots/ingestion-workflow.png)
+![Question answering workflow](Screenshots/qa-workflow.png)
+![Answer with sources](Screenshots/qa-answer.png)
 
 ## Example
 
@@ -117,7 +117,7 @@ Notes:
 │   ├── 01-ingestion-local.json
 │   └── 02-question-answering-local.json
 ├── sample-docs/        (4 sample policy PDFs, fictional company)
-└── screenshots/
+└── Screenshots/
 ```
 
 ## About
